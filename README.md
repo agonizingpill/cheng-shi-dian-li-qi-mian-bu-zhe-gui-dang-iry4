@@ -8,6 +8,8 @@
 
 - 旗面与管护登记 `flag_archive`，字段为 `material`（面料）、`heritage`（礼藏原件）、`displayed`（仪典借出）。模型约束位于 `backend/domain/flag_archive_model.py`，规则位于 `flag_archive_service.py`。
 - 折痕样条 `crease_samples`，字段为 `flag`（旗面）、`depth`（平均折深 mm）、`width`（折距 mm）、`lines`（平行线数）、`signed`（图样已核对）。模型约束位于 `backend/domain/crease_samples_model.py`，规则位于 `crease_samples_service.py`。
+- 旗面认领单 `claim_slips`，字段为 `depth`、`width`、`lines`（散场掉签后先记的三项读数）、`status`（待查 / 已认领 / 已签收）、`candidate`、`flag`（比对候选与最终认领旗号）、`distance`、`margin`、`runner_up`（复核读数）、`guide`（签收所用旧推荐）、`receipt`（归还凭据）。模型约束位于 `backend/domain/claim_slips_model.py`，规则位于 `claim_slips_service.py`。
+- 归还凭据账 `return_receipts`，一张凭据只绑定一面旗与一次签收动作，重试按凭据回放。模型约束位于 `backend/domain/return_receipts_model.py`。
 - 旗面折态代表样 `fold_exemplars`，字段为 `sample`（目标样条）、`example`（代表样）、`group_size`（折态簇样本数量）、`token`（计算号）。模型约束位于 `backend/domain/fold_exemplars_model.py`，规则位于 `fold_exemplars_service.py`。
 - 礼具归档移交 `storage_slips`，字段为 `guide`（代表样凭据）、`flag`（旗面）、`action`（归档动作）、`locker`（保管柜）、`witness`（替班双签）。模型约束位于 `backend/domain/storage_slips_model.py`，规则位于 `storage_slips_service.py`。
 
@@ -25,6 +27,7 @@
 4. 13:00 使用 30 条旧样计算代表。
 5. 14:00 保管员查看代表样后提出重折，礼藏约束拦截。
 6. 15:30 刘敏与陈明按特殊保管移交 A-11。
+7. 21:00 散场后有旗面掉签，先在认领单记读数，复核员给门槛后与借出旗面的签认旧样比对。
 
 ## 启动
 
@@ -52,10 +55,17 @@ Compose 运行 Nginx、Python FastAPI、独立 Redis 消费进程、SQL 数据�
 |---|---|---|
 | 旗面与管护登记 | `/flag_archive` /flag_archive/return-flag | `frontend/src/pages/flag_archive.js` |
 | 折痕样条 | `/crease_samples` /crease_samples/capture-crease，/crease_samples/verify-crease | `frontend/src/pages/crease_samples.js` |
+| 旗面认领单 | `/claim_slips` /claim_slips/record-claim，/claim_slips/resolve-claim，/claim_slips/sign-claim | `frontend/src/pages/claim_slips.js` |
 | 旗面折态代表样 | `/fold_exemplars` /fold_exemplars/find-exemplar，/fold_exemplars/save-exemplar | `frontend/src/pages/fold_exemplars.js` |
 | 礼具归档移交 | `/storage_slips` /storage_slips/handoff-flag | `frontend/src/pages/storage_slips.js` |
 
 SQL 实体与约束在 `backend/domain` 下维护。前端使用原生 ES modules。核心算子为 AffinityPropagation。在标准化空间用 AffinityPropagation 搜索代表样，查询归入欧氏距离最近的代表簇。
+
+### 掉签旗面的认领规则
+
+散场后有旗面掉了签：先在认领单上只记折深、折距和平行线数，不写旗号。复核员指定最远距离与领先幅度后，工作台用**已签认**的旧样按旗号比对，且只比对**仍在借出**的旗面（每面旗取最近的旧样距离）。最像的旗面距离须不超过最远距离；有第二名时，还须拉开不小于领先幅度的差距。过不了门槛的单子留待查，保留读数与候选，之后不得改认别的旗面。
+
+两人同时提交认领或拿旧推荐签收而撞同一面旗时，先办成的得旗，其余退回待查，不拿次名顶上。同一归还凭据重试按原签收回放，不重复签收；换凭据重试会被拒绝。待查单的读数不拿来认别的旗。
 
 旗面和读数为模拟记录。应用供文档移交使用，折痕样条无实际馆藏影像。
 
